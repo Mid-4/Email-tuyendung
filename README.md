@@ -5,7 +5,7 @@ App desktop (Electron) gửi mail mời phỏng vấn theo bộ phận qua Gmail
 - **Trái:** chọn bộ phận · nhập nhiều email ứng viên · chọn ngày + giờ phỏng vấn · nút Gửi.
 - **Phải:** xem trước mail của bộ phận đang chọn (biến còn thiếu tô vàng) · tab **Sửa mẫu** để sửa/thêm/xoá bộ phận.
 - Mỗi ứng viên nhận **1 thư riêng** (không thấy email người khác). Thư nằm trong mục *Đã gửi* của Gmail.
-- Đăng nhập Google 1 lần (lưu mã hoá trên máy), có nút **Đổi tài khoản / Đăng xuất**.
+- Đăng nhập **nhiều tài khoản cùng lúc** (mail công ty + Gmail cá nhân), chọn tài khoản gửi ở ô **Gửi từ**; mỗi tài khoản đăng nhập 1 lần (lưu mã hoá trên máy), đăng xuất riêng từng cái.
 - App chỉ xin quyền **gửi mail** (`gmail.send`) — không đọc được hộp thư.
 
 ## Chạy
@@ -20,19 +20,32 @@ npm run dist:win     # đóng gói file .exe portable vào release/
 
 ## Thiết lập Google (làm 1 lần, ~10 phút)
 
-Cần tài khoản admin hoặc thành viên Google Workspace của công ty.
-
 1. Vào <https://console.cloud.google.com/> → tạo project mới, vd `Email Tuyen Dung`.
 2. **APIs & Services → Library** → tìm **Gmail API** → **Enable**.
 3. **Google Auth Platform** (OAuth consent screen):
    - **Branding:** App name `Email Tuyển Dụng By 4`, email hỗ trợ.
-   - **Audience:** chọn **Internal** (chỉ tài khoản @công ty dùng được, không cần Google duyệt app).
+   - **Audience:** chọn **External** → dùng được **cả mail công ty lẫn Gmail cá nhân**.
+     (*Internal* chỉ nhận tài khoản cùng Workspace với project — Gmail cá nhân sẽ bị chặn.)
    - **Data Access → Add scopes:** thêm `.../auth/gmail.send`.
 4. **Clients → Create client** → Application type: **Desktop app** → Create.
+   - Nếu lỡ tạo loại **Web application**: mở client → **Authorized redirect URIs** → thêm đúng URI hiện trong
+     app (**⚙ Cài đặt → Redirect URI**, mặc định `http://127.0.0.1:8765`) → Save. Không thêm sẽ bị lỗi `redirect_uri_mismatch`.
 5. Copy **Client ID** và **Client Secret** → mở app → **⚙ Cài đặt** → dán vào → Lưu.
-6. Bấm **Đăng nhập Gmail** → trình duyệt mở ra → chọn tài khoản công ty → Cho phép.
+6. Bấm **Đăng nhập Gmail** → chọn tài khoản → Cho phép. Muốn thêm tài khoản thứ 2: ô **Gửi từ → + Thêm tài khoản khác**.
 
-> Nếu chọn *External* thay vì *Internal* (vd dùng Gmail cá nhân), phải thêm email vào **Test users**; phiên đăng nhập của app ở chế độ Testing sẽ hết hạn sau 7 ngày.
+### Chế độ Testing hay Production (mục Audience)
+
+| | Testing (mặc định) | Production (bấm **Publish app**) |
+|---|---|---|
+| Ai đăng nhập được | Chỉ email có trong **Test users** (tối đa 100) | Mọi tài khoản Google |
+| Phiên đăng nhập | **Hết hạn sau 7 ngày**, phải đăng nhập lại | Không tự hết hạn |
+| Màn hình cảnh báo | Có ("chưa xác minh") → bấm **Tiếp tục** | Có ("Google chưa xác minh ứng dụng") → **Nâng cao → Đi tới … (không an toàn)** |
+
+Dùng nội bộ vài người: **Testing** + thêm từng email (công ty và cá nhân) vào **Test users** là đủ.
+Không muốn đăng nhập lại mỗi tuần: **Publish app** (app chưa xác minh dùng được tối đa 100 người).
+
+> Mail công ty (Google Workspace) bị báo "admin đã chặn ứng dụng": admin vào **Admin console → Security → API controls →
+> Manage third-party app access** → thêm Client ID của app vào danh sách **Trusted**.
 
 ## Mẫu mail & biến
 
@@ -49,7 +62,7 @@ App chặn gửi nếu mail còn biến chưa có giá trị.
 
 ## Dữ liệu
 
-Cấu hình, mẫu mail, phiên đăng nhập lưu ở `%APPDATA%/Email Tuyển Dụng By 4/settings.json`
+Cấu hình, mẫu mail, các tài khoản đã đăng nhập lưu ở `%APPDATA%/Email Tuyển Dụng By 4/settings.json`
 (Client Secret + refresh token mã hoá bằng Windows DPAPI).
 
 Giới hạn Gmail Workspace: ~2.000 thư/ngày/tài khoản.

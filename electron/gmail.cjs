@@ -43,15 +43,31 @@ const DONE_PAGE = (ok, msg) => `<!doctype html><meta charset="utf-8"><title>Emai
 
 /**
  * Mở trình duyệt hệ thống để đăng nhập Google, chờ Google redirect về server tạm trên 127.0.0.1.
+ * Redirect về cổng cố định để client loại Web application cũng dùng được (khai báo đúng URI đó).
  * Trả về { refreshToken, accessToken, expiresAt, email }.
  */
-function login({ clientId, clientSecret, openExternal }) {
+let pending = null; // lần đăng nhập đang chờ — huỷ khi bấm đăng nhập lại để nhả cổng
+
+function login({ clientId, clientSecret, port, openExternal }) {
+  pending?.cancel();
   const verifier = b64url(crypto.randomBytes(32));
   const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
   const state = b64url(crypto.randomBytes(16));
 
   return new Promise((resolve, reject) => {
     let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      server.close();
+      if (pending === me) pending = null;
+    };
+    const me = {
+      cancel: () => {
+        done();
+        reject(new Error('Đã huỷ lần đăng nhập trước.'));
+      },
+    };
+    pending = me;
     const server = http.createServer(async (req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (url.pathname !== '/') {
@@ -60,8 +76,7 @@ function login({ clientId, clientSecret, openExternal }) {
       }
       const finish = (ok, msg, result) => {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(DONE_PAGE(ok, msg));
-        clearTimeout(timer);
-        server.close();
+        done();
         ok ? resolve(result) : reject(new Error(msg));
       };
 
@@ -91,10 +106,16 @@ function login({ clientId, clientSecret, openExternal }) {
       }
     });
 
-    let redirectUri = '';
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      redirectUri = `http://127.0.0.1:${server.address().port}`;
+    const redirectUri = `http://127.0.0.1:${port}`;
+    server.on('error', (e) => {
+      done();
+      reject(
+        e.code === 'EADDRINUSE'
+          ? new Error(`Cổng ${port} đang bị chương trình khác dùng — đổi "Cổng đăng nhập" trong Cài đặt (và cập nhật redirect URI trên Google Cloud nếu client là Web application).`)
+          : e,
+      );
+    });
+    server.listen(port, '127.0.0.1', () => {
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -109,7 +130,7 @@ function login({ clientId, clientSecret, openExternal }) {
       });
       openExternal(`${AUTH_URL}?${params}`);
       timer = setTimeout(() => {
-        server.close();
+        done();
         reject(new Error('Hết thời gian chờ đăng nhập (5 phút).'));
       }, LOGIN_TIMEOUT_MS);
     });

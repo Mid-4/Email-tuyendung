@@ -9,7 +9,11 @@ export interface Settings {
   clientId: string;
   hasClientSecret: boolean;
   loggedIn: boolean;
-  accountEmail: string;
+  /** Các tài khoản Gmail đã đăng nhập (công ty + cá nhân). */
+  accounts: string[];
+  /** Tài khoản đang dùng để gửi. */
+  activeEmail: string;
+  redirectPort: number;
   companyName: string;
   senderName: string;
   address: string;
@@ -19,7 +23,7 @@ export interface Settings {
   templates: Template[];
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasClientSecret' | 'loggedIn' | 'accountEmail' | 'templates'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'hasClientSecret' | 'loggedIn' | 'accounts' | 'activeEmail' | 'templates'>> & {
   clientSecret?: string;
 };
 
@@ -52,12 +56,13 @@ declare global {
       saveTemplates(t: Template[]): Promise<Settings>;
       resetTemplates(): Promise<Settings>;
       login(): Promise<Settings>;
-      logout(): Promise<Settings>;
+      switchAccount(email: string): Promise<Settings>;
+      logout(email: string): Promise<Settings>;
       sendMails(mails: OutMail[]): Promise<MailResult[]>;
       cancelSend(): Promise<void>;
       openExternal(url: string): Promise<void>;
       onProgress(cb: (p: Progress) => void): () => void;
-      onAuthExpired(cb: () => void): () => void;
+      onAuthExpired(cb: (email: string) => void): () => void;
     };
   }
 }

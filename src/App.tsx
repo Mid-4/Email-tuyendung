@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Progress, Settings, SettingsPatch, Template } from './types';
 import { buildVars, errMsg, formatDate, leftoverVars, MISSING_HINT, parseEmails, render, todayIso } from './lib';
 import SettingsModal from './components/SettingsModal';
 import TemplateEditor from './components/TemplateEditor';
+
+const ADD_ACCOUNT = '__add__';
+
+/** Gmail cá nhân (@gmail.com / @googlemail.com) hay mail công ty (Google Workspace). */
+const accountKind = (email: string) => (/@(gmail|googlemail)\.com$/i.test(email) ? 'cá nhân' : 'công ty');
 
 type Notice = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
@@ -45,6 +50,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState<Progress[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
+  const loginSeq = useRef(0);
 
   useEffect(() => {
     window.api.getSettings().then((s) => {
@@ -55,9 +61,9 @@ export default function App() {
     const offProgress = window.api.onProgress((p) =>
       setProgress((list) => list.map((row, i) => (i === p.index ? p : row))),
     );
-    const offExpired = window.api.onAuthExpired(() => {
+    const offExpired = window.api.onAuthExpired((email) => {
       window.api.getSettings().then(setSettings);
-      setNotice({ kind: 'err', text: 'Phiên đăng nhập Gmail đã hết hạn, hãy đăng nhập lại.' });
+      setNotice({ kind: 'err', text: `Phiên đăng nhập ${email} đã hết hạn, hãy đăng nhập lại.` });
     });
     return () => {
       offProgress();
@@ -94,24 +100,36 @@ export default function App() {
     }
   };
 
-  const login = () =>
+  // Bấm đăng nhập lần nữa khi lần trước còn treo (vd đóng tab Google) sẽ huỷ lần trước — chỉ lần mới nhất được cập nhật UI.
+  const login = async () => {
+    const seq = ++loginSeq.current;
+    setLoggingIn(true);
+    setNotice({ kind: 'info', text: 'Đã mở trình duyệt — chọn tài khoản Gmail (công ty hoặc cá nhân) và cấp quyền gửi mail.' });
+    try {
+      const s = await window.api.login();
+      if (seq !== loginSeq.current) return;
+      setSettings(s);
+      setNotice({ kind: 'ok', text: `Đã đăng nhập ${s.activeEmail} — đang dùng tài khoản này để gửi.` });
+    } catch (e) {
+      if (seq === loginSeq.current) setNotice({ kind: 'err', text: errMsg(e) });
+    } finally {
+      if (seq === loginSeq.current) setLoggingIn(false);
+    }
+  };
+
+  const switchAccount = (email: string) =>
     run(async () => {
-      setLoggingIn(true);
-      setNotice({ kind: 'info', text: 'Đã mở trình duyệt — hãy chọn tài khoản Gmail công ty và cấp quyền gửi mail.' });
-      try {
-        const s = await window.api.login();
-        setSettings(s);
-        setNotice({ kind: 'ok', text: `Đã đăng nhập ${s.accountEmail}` });
-      } finally {
-        setLoggingIn(false);
-      }
+      if (email === ADD_ACCOUNT) return login();
+      setSettings(await window.api.switchAccount(email));
     });
 
   const logout = () =>
     run(async () => {
-      if (!confirm(`Đăng xuất ${settings.accountEmail}?`)) return;
-      setSettings(await window.api.logout());
-      setNotice({ kind: 'info', text: 'Đã đăng xuất.' });
+      const email = settings.activeEmail;
+      if (!confirm(`Đăng xuất ${email}?`)) return;
+      const s = await window.api.logout(email);
+      setSettings(s);
+      setNotice({ kind: 'info', text: s.activeEmail ? `Đã đăng xuất ${email}. Chuyển sang gửi từ ${s.activeEmail}.` : `Đã đăng xuất ${email}.` });
     });
 
   const saveSettings = async (patch: SettingsPatch) => {
@@ -245,24 +263,32 @@ export default function App() {
         <div className="flex-1" />
         {settings.loggedIn ? (
           <div className="flex items-center gap-3 text-sm">
-            <span className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              {settings.accountEmail}
-            </span>
-            <button className="text-neutral-400 hover:text-neutral-100" disabled={sending} onClick={login}>
-              Đổi tài khoản
-            </button>
+            <span className="text-neutral-500">Gửi từ:</span>
+            <select
+              className="rounded bg-neutral-900 border border-neutral-700 px-2 py-1 outline-none focus:border-sky-500"
+              value={settings.activeEmail}
+              disabled={sending}
+              onChange={(e) => switchAccount(e.target.value)}
+            >
+              {settings.accounts.map((a) => (
+                <option key={a} value={a}>
+                  {a} ({accountKind(a)})
+                </option>
+              ))}
+              <option value={ADD_ACCOUNT}>+ Thêm tài khoản khác...</option>
+            </select>
+            {loggingIn && <span className="text-sky-400">Đang chờ đăng nhập...</span>}
             <button className="text-red-400 hover:text-red-300" disabled={sending} onClick={logout}>
               Đăng xuất
             </button>
           </div>
         ) : (
           <button
-            className="px-4 py-1.5 rounded bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-200 disabled:opacity-50"
-            disabled={loggingIn}
+            className="px-4 py-1.5 rounded bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-200"
             onClick={login}
+            title={loggingIn ? 'Bấm lại để mở lại trang đăng nhập' : ''}
           >
-            {loggingIn ? 'Đang chờ đăng nhập...' : 'Đăng nhập Gmail'}
+            {loggingIn ? 'Đang chờ đăng nhập... (bấm để thử lại)' : 'Đăng nhập Gmail'}
           </button>
         )}
         <button className="text-sm text-neutral-400 hover:text-neutral-100" onClick={() => setShowSettings(true)}>
@@ -433,7 +459,7 @@ export default function App() {
                 <div className="text-sm space-y-1 text-neutral-400">
                   <div>
                     <span className="inline-block w-16 text-neutral-500">Từ:</span>
-                    {settings.senderName} &lt;{settings.accountEmail || 'chưa đăng nhập'}&gt;
+                    {settings.senderName} &lt;{settings.activeEmail || 'chưa đăng nhập'}&gt;
                   </div>
                   <div>
                     <span className="inline-block w-16 text-neutral-500">Đến:</span>
@@ -466,7 +492,7 @@ export default function App() {
               <li>
                 Phỏng vấn: <b>{thu}, {ngay} lúc {time}</b>
               </li>
-              <li>Gửi từ: <b>{settings.accountEmail}</b></li>
+              <li>Gửi từ: <b>{settings.activeEmail}</b> ({accountKind(settings.activeEmail)})</li>
             </ul>
             {pastDate && <div className="text-sm text-amber-400">⚠ Ngày phỏng vấn đã qua — kiểm tra lại.</div>}
             <div className="flex justify-end gap-2">

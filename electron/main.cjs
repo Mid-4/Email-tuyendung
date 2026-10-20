@@ -14,8 +14,8 @@ let win = null;
 let cancelRequested = false;
 let sending = false;
 
-// Access token (1h) giữ trong RAM, hết hạn thì đổi lại bằng refresh token đã lưu.
-let access = { token: '', expiresAt: 0 };
+// Access token (1h) theo từng tài khoản, giữ trong RAM; hết hạn thì đổi lại bằng refresh token đã lưu.
+const access = new Map(); // email -> { token, expiresAt }
 
 function createWindow() {
   win = new BrowserWindow({
@@ -48,15 +48,26 @@ function createWindow() {
 
 /** Bỏ field bí mật khỏi dữ liệu trả về UI, chỉ giữ cờ "đã có hay chưa". */
 function publicSettings(s) {
-  const { clientSecret, refreshToken, ...rest } = s;
+  const { clientSecret, accounts, ...rest } = s;
   return {
     ...rest,
+    accounts: accounts.map((a) => a.email),
     hasClientSecret: !!clientSecret,
-    loggedIn: !!refreshToken && !!s.accountEmail,
+    loggedIn: !!s.activeEmail,
   };
 }
 
-const EDITABLE = ['clientId', 'clientSecret', 'companyName', 'senderName', 'address', 'hotline', 'defaultTime', 'delayMs'];
+const EDITABLE = [
+  'clientId',
+  'clientSecret',
+  'redirectPort',
+  'companyName',
+  'senderName',
+  'address',
+  'hotline',
+  'defaultTime',
+  'delayMs',
+];
 
 ipcMain.handle('settings:get', () => publicSettings(store.load()));
 
@@ -68,11 +79,16 @@ ipcMain.handle('settings:save', (_e, patch) => {
     if (k === 'clientSecret' && !patch[k]) continue;
     clean[k] = typeof patch[k] === 'string' ? patch[k].trim() : patch[k];
   }
-  // Đổi OAuth client thì phiên cũ không còn dùng được.
+  if (clean.redirectPort !== undefined) {
+    const p = Number(clean.redirectPort);
+    if (!Number.isInteger(p) || p < 1024 || p > 65535) throw new Error('Cổng đăng nhập phải là số từ 1024 đến 65535.');
+    clean.redirectPort = p;
+  }
+  // Đổi OAuth client thì các phiên cũ không còn dùng được.
   const cur = store.load();
   if (clean.clientId !== undefined && clean.clientId !== cur.clientId) {
-    Object.assign(clean, { refreshToken: '', accountEmail: '' });
-    access = { token: '', expiresAt: 0 };
+    Object.assign(clean, { accounts: [], activeEmail: '' });
+    access.clear();
   }
   return publicSettings(store.save(clean));
 });
@@ -80,7 +96,7 @@ ipcMain.handle('settings:save', (_e, patch) => {
 ipcMain.handle('templates:save', (_e, templates) => publicSettings(store.save({ templates })));
 ipcMain.handle('templates:reset', () => publicSettings(store.save({ templates: store.DEFAULT_TEMPLATES })));
 
-// --- Đăng nhập / đăng xuất ---
+// --- Tài khoản: thêm / chọn / đăng xuất ---
 
 ipcMain.handle('auth:login', async () => {
   const s = store.load();
@@ -90,36 +106,52 @@ ipcMain.handle('auth:login', async () => {
   const r = await gmail.login({
     clientId: s.clientId,
     clientSecret: s.clientSecret,
+    port: s.redirectPort,
     openExternal: (url) => shell.openExternal(url),
   });
-  // Đăng nhập tài khoản mới -> thu hồi phiên cũ.
-  if (s.refreshToken && s.refreshToken !== r.refreshToken) gmail.revoke(s.refreshToken);
-  access = { token: r.accessToken, expiresAt: r.expiresAt };
+  if (!r.email) throw new Error('Google không trả về địa chỉ email, hãy thử lại.');
+  // Đăng nhập lại cùng tài khoản -> thay token cũ (thu hồi token cũ cho gọn).
+  const old = s.accounts.find((a) => a.email === r.email);
+  if (old && old.refreshToken !== r.refreshToken) gmail.revoke(old.refreshToken);
+  const accounts = [...s.accounts.filter((a) => a.email !== r.email), { email: r.email, refreshToken: r.refreshToken }];
+  access.set(r.email, { token: r.accessToken, expiresAt: r.expiresAt });
   win?.focus();
-  return publicSettings(store.save({ refreshToken: r.refreshToken, accountEmail: r.email }));
+  return publicSettings(store.save({ accounts, activeEmail: r.email }));
 });
 
-ipcMain.handle('auth:logout', async () => {
+ipcMain.handle('auth:switch', (_e, email) => {
   const s = store.load();
-  if (s.refreshToken) await gmail.revoke(s.refreshToken);
-  access = { token: '', expiresAt: 0 };
-  return publicSettings(store.save({ refreshToken: '', accountEmail: '' }));
+  if (!s.accounts.some((a) => a.email === email)) throw new Error('Tài khoản không tồn tại.');
+  return publicSettings(store.save({ activeEmail: email }));
 });
 
-async function getAccessToken() {
-  if (access.token && Date.now() < access.expiresAt) return access.token;
+ipcMain.handle('auth:logout', async (_e, email) => {
   const s = store.load();
-  if (!s.refreshToken) throw new Error('Chưa đăng nhập Gmail.');
+  const acc = s.accounts.find((a) => a.email === email);
+  if (acc) await gmail.revoke(acc.refreshToken);
+  access.delete(email);
+  const accounts = s.accounts.filter((a) => a.email !== email);
+  const activeEmail = s.activeEmail === email ? accounts[0]?.email ?? '' : s.activeEmail;
+  return publicSettings(store.save({ accounts, activeEmail }));
+});
+
+async function getAccessToken(email) {
+  const cached = access.get(email);
+  if (cached && Date.now() < cached.expiresAt) return cached.token;
+  const s = store.load();
+  const acc = s.accounts.find((a) => a.email === email);
+  if (!acc) throw new Error(`Tài khoản ${email} chưa đăng nhập.`);
   try {
-    const r = await gmail.refreshAccessToken(s);
-    access = { token: r.accessToken, expiresAt: r.expiresAt };
-    return access.token;
+    const r = await gmail.refreshAccessToken({ clientId: s.clientId, clientSecret: s.clientSecret, refreshToken: acc.refreshToken });
+    access.set(email, { token: r.accessToken, expiresAt: r.expiresAt });
+    return r.accessToken;
   } catch (e) {
     if (e.code === 'invalid_grant') {
-      // Bị thu hồi quyền / đổi mật khẩu -> buộc đăng nhập lại.
-      store.save({ refreshToken: '', accountEmail: '' });
-      win?.webContents.send('auth:expired');
-      throw new Error('Phiên đăng nhập Gmail đã hết hạn, hãy đăng nhập lại.');
+      // Bị thu hồi quyền / đổi mật khẩu / hết hạn 7 ngày (app ở chế độ Testing) -> bỏ tài khoản, buộc đăng nhập lại.
+      const accounts = s.accounts.filter((a) => a.email !== email);
+      store.save({ accounts, activeEmail: s.activeEmail === email ? accounts[0]?.email ?? '' : s.activeEmail });
+      win?.webContents.send('auth:expired', email);
+      throw new Error(`Phiên đăng nhập ${email} đã hết hạn, hãy đăng nhập lại.`);
     }
     throw e;
   }
@@ -130,12 +162,14 @@ async function getAccessToken() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sendProgress = (p) => win?.webContents.send('mail:progress', p);
 
-/** mails: [{ to, subject, text }] đã render sẵn ở renderer. Gửi tuần tự, mỗi người 1 thư riêng. */
+/** mails: [{ to, subject, text }] đã render sẵn ở renderer. Gửi tuần tự từ tài khoản đang chọn, mỗi người 1 thư riêng. */
 ipcMain.handle('mail:send', async (_e, { mails }) => {
   if (sending) throw new Error('Đang gửi đợt khác.');
+  const s = store.load();
+  const from = s.activeEmail;
+  if (!from) throw new Error('Chưa đăng nhập Gmail.');
   sending = true;
   cancelRequested = false;
-  const s = store.load();
   const results = [];
   try {
     for (let i = 0; i < mails.length; i++) {
@@ -146,15 +180,14 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
         continue;
       }
       sendProgress({ index: i, to: m.to, status: 'sending' });
+      const mail = { fromName: s.senderName, fromEmail: from, ...m };
       try {
-        let token = await getAccessToken();
         try {
-          await gmail.sendMail(token, { fromName: s.senderName, fromEmail: s.accountEmail, ...m });
+          await gmail.sendMail(await getAccessToken(from), mail);
         } catch (err) {
           if (err.status !== 401) throw err;
-          access = { token: '', expiresAt: 0 }; // token bị từ chối -> đổi token mới, thử lại 1 lần
-          token = await getAccessToken();
-          await gmail.sendMail(token, { fromName: s.senderName, fromEmail: s.accountEmail, ...m });
+          access.delete(from); // token bị từ chối -> đổi token mới, thử lại 1 lần
+          await gmail.sendMail(await getAccessToken(from), mail);
         }
         results.push({ to: m.to, ok: true });
         sendProgress({ index: i, to: m.to, status: 'sent' });

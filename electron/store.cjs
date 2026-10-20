@@ -1,5 +1,5 @@
-// Lưu cấu hình + mẫu mail + phiên đăng nhập Google vào userData của app.
-// Client Secret và refresh token được mã hoá bằng safeStorage (DPAPI trên Windows).
+// Lưu cấu hình + mẫu mail + các tài khoản Gmail đã đăng nhập vào userData của app.
+// Client Secret và refresh token từng tài khoản được mã hoá bằng safeStorage (DPAPI trên Windows).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,12 +9,14 @@ const { DEFAULT_TEMPLATES } = require('./templates.cjs');
 const FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
 const DEFAULTS = {
-  // OAuth client loại "Desktop app" tạo trên Google Cloud (xem README).
+  // OAuth client tạo trên Google Cloud (Desktop app hoặc Web application — xem README).
   clientId: '',
   clientSecret: '',
-  // Phiên đăng nhập hiện tại.
-  refreshToken: '',
-  accountEmail: '',
+  // Cổng cố định cho redirect http://127.0.0.1:<cổng> — client Web phải khai báo đúng URI này.
+  redirectPort: 8765,
+  // Nhiều tài khoản (công ty + cá nhân) cùng lúc: [{ email, refreshToken }]; activeEmail = tài khoản đang gửi.
+  accounts: [],
+  activeEmail: '',
   // Thông tin chung chèn vào mẫu mail.
   companyName: 'Kozmoz Studio',
   senderName: 'Phòng Nhân sự',
@@ -24,8 +26,6 @@ const DEFAULTS = {
   delayMs: 800,
   templates: DEFAULT_TEMPLATES,
 };
-
-const SECRET_FIELDS = ['clientSecret', 'refreshToken'];
 
 function encrypt(plain) {
   if (!plain) return '';
@@ -50,21 +50,36 @@ function decrypt(stored) {
 }
 
 function load() {
+  let raw = {};
   try {
-    const raw = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
-    const out = { ...DEFAULTS, ...raw };
-    for (const f of SECRET_FIELDS) out[f] = decrypt(raw[f]);
-    if (!Array.isArray(out.templates)) out.templates = DEFAULT_TEMPLATES;
-    return out;
+    raw = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
   } catch {
     return { ...DEFAULTS };
   }
+  const { refreshToken: legacyToken, accountEmail: legacyEmail, ...rest } = raw;
+  const out = { ...DEFAULTS, ...rest };
+  out.clientSecret = decrypt(raw.clientSecret);
+  out.accounts = (Array.isArray(raw.accounts) ? raw.accounts : [])
+    .map((a) => ({ email: a.email, refreshToken: decrypt(a.refreshToken) }))
+    .filter((a) => a.email && a.refreshToken);
+  // Bản 0.1.0 chỉ lưu 1 tài khoản -> chuyển sang danh sách.
+  const oldToken = decrypt(legacyToken);
+  if (oldToken && legacyEmail && !out.accounts.some((a) => a.email === legacyEmail)) {
+    out.accounts.push({ email: legacyEmail, refreshToken: oldToken });
+    out.activeEmail = out.activeEmail || legacyEmail;
+  }
+  if (!out.accounts.some((a) => a.email === out.activeEmail)) out.activeEmail = out.accounts[0]?.email ?? '';
+  if (!Array.isArray(out.templates)) out.templates = DEFAULT_TEMPLATES;
+  return out;
 }
 
 function save(patch) {
   const next = { ...load(), ...patch };
-  const onDisk = { ...next };
-  for (const f of SECRET_FIELDS) onDisk[f] = encrypt(next[f]);
+  const onDisk = {
+    ...next,
+    clientSecret: encrypt(next.clientSecret),
+    accounts: next.accounts.map((a) => ({ email: a.email, refreshToken: encrypt(a.refreshToken) })),
+  };
   fs.mkdirSync(path.dirname(FILE()), { recursive: true });
   fs.writeFileSync(FILE(), JSON.stringify(onDisk, null, 2), 'utf8');
   return next;

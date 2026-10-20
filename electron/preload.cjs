@@ -16,7 +16,8 @@ contextBridge.exposeInMainWorld('api', {
   resetTemplates: () => ipcRenderer.invoke('templates:reset'),
 
   login: () => ipcRenderer.invoke('auth:login'),
-  logout: () => ipcRenderer.invoke('auth:logout'),
+  switchAccount: (email) => ipcRenderer.invoke('auth:switch', email),
+  logout: (email) => ipcRenderer.invoke('auth:logout', email),
 
   sendMails: (mails) => ipcRenderer.invoke('mail:send', { mails }),
   cancelSend: () => ipcRenderer.invoke('mail:cancel'),
