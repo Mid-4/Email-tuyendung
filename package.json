@@ -1,0 +1,52 @@
+{
+  "name": "recruit-mailer",
+  "productName": "Email Tuyển Dụng By 4",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Email Tuyển Dụng By 4 - gửi mail mời phỏng vấn theo bộ phận qua Gmail công ty bằng 1 click",
+  "author": "Kozmoz Studio",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"wait-on tcp:127.0.0.1:5179 && cross-env ELECTRON_DEV=1 electron .\"",
+    "build": "tsc && vite build",
+    "start": "electron .",
+    "dist:win": "npm run build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "electron": "^31.3.0",
+    "electron-builder": "^24.13.3",
+    "postcss": "^8.4.39",
+    "tailwindcss": "^3.4.6",
+    "typescript": "^5.5.3",
+    "vite": "^5.3.4",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.kozmozstudio.emailtuyendung",
+    "productName": "Email Tuyển Dụng By 4",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "Email-Tuyen-Dung-By-4-${version}-portable.exe"
+    }
+  }
+}
