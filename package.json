@@ -2,7 +2,7 @@
   "name": "recruit-mailer",
   "productName": "Email Tuyển Dụng By 4",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Email Tuyển Dụng By 4 - gửi mail mời phỏng vấn theo bộ phận qua Gmail công ty bằng 1 click",
   "author": "Kozmoz Studio",
   "main": "electron/main.cjs",
