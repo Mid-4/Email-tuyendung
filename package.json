@@ -11,9 +11,11 @@
     "dev": "concurrently -k \"vite\" \"wait-on tcp:127.0.0.1:5179 && cross-env ELECTRON_DEV=1 electron .\"",
     "build": "tsc && vite build",
     "start": "electron .",
-    "dist:win": "npm run build && electron-builder --win portable"
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "release": "node scripts/release.cjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -43,10 +45,19 @@
       "electron/**/*"
     ],
     "win": {
-      "target": "portable"
+      "target": "nsis"
     },
-    "portable": {
-      "artifactName": "Email-Tuyen-Dung-By-4-${version}-portable.exe"
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Email-Tuyen-Dung-By-4-Setup-${version}.exe",
+      "shortcutName": "Email Tuyển Dụng By 4"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Anh-4",
+      "repo": "Email",
+      "releaseType": "release"
     }
   }
 }

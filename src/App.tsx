@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Progress, Settings, SettingsPatch, Template } from './types';
+import type { Progress, Settings, SettingsPatch, Template, UpdateStatus } from './types';
 import { buildVars, errMsg, formatDate, leftoverVars, MISSING_HINT, parseEmails, render, todayIso } from './lib';
 import SettingsModal from './components/SettingsModal';
 import TemplateEditor from './components/TemplateEditor';
@@ -51,8 +51,11 @@ export default function App() {
   const [progress, setProgress] = useState<Progress[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
   const loginSeq = useRef(0);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
 
   useEffect(() => {
+    window.api.getUpdate().then((u) => u && setUpdate(u));
+    const offUpdate = window.api.onUpdate(setUpdate);
     window.api.getSettings().then((s) => {
       setSettings(s);
       setSelectedId(s.templates[0]?.id ?? '');
@@ -68,6 +71,7 @@ export default function App() {
     return () => {
       offProgress();
       offExpired();
+      offUpdate();
     };
   }, []);
 
@@ -296,6 +300,24 @@ export default function App() {
         </button>
       </header>
 
+      {update && (
+        <div className="px-5 py-2 text-sm flex items-center gap-3 bg-violet-950 text-violet-200 border-b border-violet-900">
+          {update.state === 'downloading' ? (
+            <span>Đang tải bản mới v{update.version}...</span>
+          ) : (
+            <>
+              <span className="flex-1">Bản mới v{update.version} đã sẵn sàng — sẽ tự cài khi tắt app, hoặc cập nhật ngay:</span>
+              <button
+                className="px-3 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-50"
+                disabled={sending}
+                onClick={() => run(() => window.api.installUpdate())}
+              >
+                Khởi động lại & cập nhật
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {!settings.clientId && (
         <div className="px-5 py-2 text-sm bg-amber-950 text-amber-200 border-b border-amber-900">
           Chưa cấu hình Google Client ID.{' '}

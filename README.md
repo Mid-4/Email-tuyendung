@@ -13,10 +13,39 @@ App desktop (Electron) gửi mail mời phỏng vấn theo bộ phận qua Gmail
 ```bash
 npm install
 npm run dev          # chế độ dev
-npm run dist:win     # đóng gói file .exe portable vào release/
+npm run dist:win     # build bộ cài vào release/ (không đăng lên GitHub)
+npm run release      # phát hành bản mới cho nhân sự (xem bên dưới)
 ```
 
 > Chạy từ terminal VSCode: phải `unset ELECTRON_RUN_AS_NODE` (Git Bash) hoặc `Remove-Item Env:ELECTRON_RUN_AS_NODE` (PowerShell) trước, không thì Electron không mở cửa sổ.
+
+## Cài cho nhân sự & tự cập nhật
+
+- Gửi nhân sự file **`Email-Tuyen-Dung-By-4-Setup-x.y.z.exe`** (tải ở [Releases](https://github.com/Anh-4/Email/releases/latest)).
+  Bấm đúp là cài xong (không cần quyền admin), có shortcut trên Desktop/Start menu.
+- Mỗi lần mở, app kiểm tra bản mới trên GitHub Releases → tải ngầm → hiện thanh tím
+  **"Bản mới … đã sẵn sàng"**. Bấm **Khởi động lại & cập nhật**, hoặc cứ tắt app, lần mở sau đã là bản mới.
+- Cài đặt, mẫu mail, tài khoản đã đăng nhập được giữ nguyên qua các lần cập nhật.
+
+### Phát hành bản mới (Anh4)
+
+Chuẩn bị 1 lần — tạo GitHub token:
+1. <https://github.com/settings/personal-access-tokens/new> (Fine-grained token).
+2. Expiration: tuỳ chọn (vd 1 năm) · Repository access: **Only select repositories → Anh-4/Email**.
+3. Permissions → Repository permissions → **Contents: Read and write** → Generate token.
+4. Tạo file `.gh-token` trong thư mục app, dán token vào (file đã được gitignore, không bị đẩy lên GitHub).
+
+Mỗi lần update: commit code xong rồi chạy
+
+```bash
+npm run release            # 0.3.0 -> 0.3.1 (sửa nhỏ)
+npm run release -- minor   # 0.3.1 -> 0.4.0 (tính năng mới)
+npm run release -- retry   # lần trước lỗi lúc build/đăng: đăng lại đúng version hiện tại
+```
+
+Script tự tăng version → commit + tag + push → build bộ cài → đăng lên GitHub Releases.
+> Chỉ `git push` code thì nhân sự **không** nhận được bản mới — phải chạy `npm run release`.
+
 
 ## Thiết lập Google (làm 1 lần, ~10 phút)
 

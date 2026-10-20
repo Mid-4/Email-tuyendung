@@ -211,5 +211,38 @@ ipcMain.handle('shell:open', (_e, url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url);
 });
 
-app.whenReady().then(createWindow);
+// --- Tự cập nhật từ GitHub Releases (Anh-4/Email) ---
+// Mở app -> kiểm tra bản mới -> tải ngầm -> báo UI; bấm "Khởi động lại" hoặc tắt app là tự cài bản mới.
+
+let updateReady = null; // version đã tải xong, chờ cài
+
+function setupAutoUpdate() {
+  if (isDev) return;
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  const send = (p) => win?.webContents.send('update:status', p);
+  autoUpdater.on('update-available', (i) => send({ state: 'downloading', version: i.version }));
+  autoUpdater.on('update-downloaded', (i) => {
+    updateReady = i.version;
+    send({ state: 'ready', version: i.version });
+  });
+  // Mất mạng / GitHub lỗi -> bỏ qua, lần mở sau kiểm tra lại.
+  autoUpdater.on('error', (e) => console.error('[update]', e?.message));
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 4 * 60 * 60 * 1000); // để app mở cả ngày vẫn nhận bản mới
+
+  ipcMain.handle('update:install', () => {
+    if (sending) throw new Error('Đang gửi mail, đợi gửi xong rồi cập nhật.');
+    autoUpdater.quitAndInstall(true, true);
+  });
+}
+
+ipcMain.handle('update:get', () => (updateReady ? { state: 'ready', version: updateReady } : null));
+
+app.whenReady().then(() => {
+  createWindow();
+  setupAutoUpdate();
+});
 app.on('window-all-closed', () => app.quit());

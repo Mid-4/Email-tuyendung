@@ -48,6 +48,11 @@ export interface Progress {
   error?: string;
 }
 
+export interface UpdateStatus {
+  state: 'downloading' | 'ready';
+  version: string;
+}
+
 declare global {
   interface Window {
     api: {
@@ -63,6 +68,9 @@ declare global {
       openExternal(url: string): Promise<void>;
       onProgress(cb: (p: Progress) => void): () => void;
       onAuthExpired(cb: (email: string) => void): () => void;
+      getUpdate(): Promise<UpdateStatus | null>;
+      installUpdate(): Promise<void>;
+      onUpdate(cb: (u: UpdateStatus) => void): () => void;
     };
   }
 }

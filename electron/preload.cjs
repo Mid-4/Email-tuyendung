@@ -26,4 +26,8 @@ contextBridge.exposeInMainWorld('api', {
 
   onProgress: listen('mail:progress'),
   onAuthExpired: listen('auth:expired'),
+
+  getUpdate: () => ipcRenderer.invoke('update:get'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdate: listen('update:status'),
 });
