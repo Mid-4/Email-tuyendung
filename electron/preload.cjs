@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('api', {
   cancelSend: () => ipcRenderer.invoke('mail:cancel'),
 
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
+  getLogo: () => ipcRenderer.invoke('logo:get'),
 
   onProgress: listen('mail:progress'),
   onAuthExpired: listen('auth:expired'),

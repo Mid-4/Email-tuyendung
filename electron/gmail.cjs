@@ -165,35 +165,63 @@ const wrap76 = (b64) => b64.replace(/.{1,76}/g, '$&\r\n');
 const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Nội dung mẫu là text thường -> HTML giữ xuống dòng, link bấm được. */
-function textToHtml(text) {
+const LOGO_CID = 'company-logo@email-tuyen-dung';
+
+/** Nội dung mẫu là text thường -> HTML giữ xuống dòng, link bấm được; có logo thì đặt ở góc trái trên cùng. */
+function textToHtml(text, withLogo) {
   const html = escapeHtml(text)
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')
     .replace(/\r?\n/g, '<br>');
-  return `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${html}</div>`;
+  const logo = withLogo
+    ? `<img src="cid:${LOGO_CID}" alt="Logo" width="140" style="display:block;width:140px;height:auto;margin:0 0 20px 0;border:0">`
+    : '';
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${logo}${html}</div>`;
 }
 
-function buildMime({ fromName, fromEmail, to, subject, text }) {
-  const boundary = `rm_${crypto.randomBytes(12).toString('hex')}`;
-  const part = (type, content) =>
-    [
-      `--${boundary}`,
-      `Content-Type: ${type}; charset="UTF-8"`,
-      'Content-Transfer-Encoding: base64',
+const newBoundary = () => `rm_${crypto.randomBytes(12).toString('hex')}`;
+
+function b64Part(boundary, headers, buf) {
+  return [`--${boundary}`, ...headers, 'Content-Transfer-Encoding: base64', '', wrap76(buf.toString('base64'))].join('\r\n');
+}
+
+/**
+ * Cấu trúc thư: alternative { text/plain, related { text/html, logo (cid) } }.
+ * Logo nhúng dạng ảnh inline (cid) — Gmail/Outlook hiện ngay, không bị chặn như ảnh data: hay ảnh link ngoài.
+ */
+function buildMime({ fromName, fromEmail, to, subject, text, logo }) {
+  const alt = newBoundary();
+  const utf8 = (type) => `Content-Type: ${type}; charset="UTF-8"`;
+  const htmlBuf = Buffer.from(textToHtml(text, !!logo), 'utf8');
+
+  let htmlPart;
+  if (logo) {
+    const rel = newBoundary();
+    htmlPart = [
+      `--${alt}`,
+      `Content-Type: multipart/related; boundary="${rel}"`,
       '',
-      wrap76(Buffer.from(content, 'utf8').toString('base64')),
+      b64Part(rel, [utf8('text/html')], htmlBuf),
+      b64Part(
+        rel,
+        [`Content-Type: ${logo.mime}; name="logo.png"`, `Content-ID: <${LOGO_CID}>`, 'Content-Disposition: inline; filename="logo.png"'],
+        logo.data,
+      ),
+      `--${rel}--`,
     ].join('\r\n');
+  } else {
+    htmlPart = b64Part(alt, [utf8('text/html')], htmlBuf);
+  }
 
   return [
     `From: ${encodeWord(fromName)} <${oneLine(fromEmail)}>`,
     `To: ${oneLine(to)}`,
     `Subject: ${encodeWord(subject)}`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    `Content-Type: multipart/alternative; boundary="${alt}"`,
     '',
-    part('text/plain', text),
-    part('text/html', textToHtml(text)),
-    `--${boundary}--`,
+    b64Part(alt, [utf8('text/plain')], Buffer.from(text, 'utf8')),
+    htmlPart,
+    `--${alt}--`,
     '',
   ].join('\r\n');
 }

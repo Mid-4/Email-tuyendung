@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const store = require('./store.cjs');
 const gmail = require('./gmail.cjs');
@@ -159,6 +160,21 @@ async function getAccessToken(email) {
 
 // --- Gửi mail ---
 
+// Logo công ty nhúng góc trái trên cùng của mỗi thư.
+const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
+function loadLogo() {
+  try {
+    return { mime: 'image/png', data: fs.readFileSync(LOGO_PATH) };
+  } catch {
+    return null; // thiếu file logo -> vẫn gửi thư không logo
+  }
+}
+
+ipcMain.handle('logo:get', () => {
+  const logo = loadLogo();
+  return logo ? `data:${logo.mime};base64,${logo.data.toString('base64')}` : '';
+});
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sendProgress = (p) => win?.webContents.send('mail:progress', p);
 
@@ -170,6 +186,7 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
   if (!from) throw new Error('Chưa đăng nhập Gmail.');
   sending = true;
   cancelRequested = false;
+  const logo = loadLogo();
   const results = [];
   try {
     for (let i = 0; i < mails.length; i++) {
@@ -180,7 +197,7 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
         continue;
       }
       sendProgress({ index: i, to: m.to, status: 'sending' });
-      const mail = { fromName: s.senderName, fromEmail: from, ...m };
+      const mail = { fromName: s.senderName, fromEmail: from, ...m, logo };
       try {
         try {
           await gmail.sendMail(await getAccessToken(from), mail);

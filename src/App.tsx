@@ -52,9 +52,11 @@ export default function App() {
   const [notice, setNotice] = useState<Notice>(null);
   const loginSeq = useRef(0);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [logo, setLogo] = useState('');
 
   useEffect(() => {
     window.api.getUpdate().then((u) => u && setUpdate(u));
+    window.api.getLogo().then(setLogo);
     const offUpdate = window.api.onUpdate(setUpdate);
     window.api.getSettings().then((s) => {
       setSettings(s);
@@ -496,6 +498,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex-1 min-h-0 overflow-auto rounded-lg bg-white text-neutral-800 p-6 text-[14px] leading-relaxed whitespace-pre-wrap shadow-inner">
+                  {logo && <img src={logo} alt="Logo" className="block w-[140px] h-auto mb-5" />}
                   <Highlight text={preview.body} />
                 </div>
               </div>

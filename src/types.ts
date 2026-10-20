@@ -66,6 +66,8 @@ declare global {
       sendMails(mails: OutMail[]): Promise<MailResult[]>;
       cancelSend(): Promise<void>;
       openExternal(url: string): Promise<void>;
+      /** Logo công ty dạng data URL ('' nếu không có). */
+      getLogo(): Promise<string>;
       onProgress(cb: (p: Progress) => void): () => void;
       onAuthExpired(cb: (email: string) => void): () => void;
       getUpdate(): Promise<UpdateStatus | null>;
