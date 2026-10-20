@@ -35,7 +35,7 @@ if (arg !== 'retry') {
   run('git add package.json package-lock.json');
   run(`git commit -m "Release v${version}"`);
   run(`git tag v${version}`);
-  run('git push --follow-tags');
+  run(`git push origin HEAD v${version}`); // tag thường (lightweight) không đi theo --follow-tags nên push thẳng
 }
 
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
