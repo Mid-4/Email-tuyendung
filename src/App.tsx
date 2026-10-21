@@ -532,8 +532,8 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex-1 min-h-0 overflow-auto rounded-lg bg-white text-neutral-800 p-6 text-[14px] leading-relaxed whitespace-pre-wrap shadow-inner">
-                  {logo && <img src={logo} alt="Logo" className="block w-[140px] h-auto mb-5" />}
                   <Highlight text={preview.body} />
+                  {logo && <img src={logo} alt="Logo" className="block w-[200px] h-auto mt-5" />}
                 </div>
               </div>
             )

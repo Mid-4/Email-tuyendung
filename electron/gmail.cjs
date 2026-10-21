@@ -167,15 +167,15 @@ const escapeHtml = (s) =>
 
 const LOGO_CID = 'company-logo@email-tuyen-dung';
 
-/** Nội dung mẫu là text thường -> HTML giữ xuống dòng, link bấm được; có logo thì đặt ở góc trái trên cùng. */
+/** Nội dung mẫu là text thường -> HTML giữ xuống dòng, link bấm được; có logo thì đặt dưới cuối thư, căn trái. */
 function textToHtml(text, withLogo) {
   const html = escapeHtml(text)
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')
     .replace(/\r?\n/g, '<br>');
   const logo = withLogo
-    ? `<img src="cid:${LOGO_CID}" alt="Logo" width="140" style="display:block;width:140px;height:auto;margin:0 0 20px 0;border:0">`
+    ? `<img src="cid:${LOGO_CID}" alt="Logo" width="200" style="display:block;width:200px;height:auto;margin:20px 0 0 0;border:0">`
     : '';
-  return `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${logo}${html}</div>`;
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">${html}${logo}</div>`;
 }
 
 const newBoundary = () => `rm_${crypto.randomBytes(12).toString('hex')}`;
