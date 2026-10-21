@@ -66,7 +66,7 @@ export default function SmtpModal({ initial, onSaved, onUseGoogle, onClose }: Pr
         <div>
           <h2 className="text-lg font-semibold">{initial ? 'Sửa email SMTP' : 'Thêm email khác (SMTP)'}</h2>
           <p className="text-xs text-neutral-500 mt-1">
-            Dùng cho email công ty không chạy trên Google: Zoho, Microsoft 365/Outlook, Yahoo, mail của hosting (cPanel...).
+            Dùng cho email công ty không chạy trên Google: Lark, Zoho, Microsoft 365/Outlook, Yahoo, mail của hosting (cPanel...).
           </p>
         </div>
 

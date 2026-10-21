@@ -9,6 +9,8 @@ const PRESETS = {
   outlook: { label: 'Microsoft 365 / Outlook', host: 'smtp.office365.com', port: 587, secure: false },
   yahoo: { label: 'Yahoo Mail', host: 'smtp.mail.yahoo.com', port: 465, secure: true },
   gmail: { label: 'Gmail (mật khẩu ứng dụng)', host: 'smtp.gmail.com', port: 465, secure: true },
+  lark: { label: 'Lark Mail', host: 'smtp.larksuite.com', port: 465, secure: true },
+  feishu: { label: 'Feishu Mail', host: 'smtp.feishu.cn', port: 465, secure: true },
 };
 
 const NOTES = {
@@ -16,6 +18,7 @@ const NOTES = {
   outlook: 'Microsoft 365: quản trị viên phải bật "Authenticated SMTP" cho hộp thư này; nếu bật xác minh 2 bước thì dùng Mật khẩu ứng dụng.',
   zoho: 'Zoho: nếu bật xác minh 2 bước thì dùng Mật khẩu ứng dụng. Tài khoản Zoho ở EU/IN thì đổi máy chủ thành smtp.zoho.eu / smtp.zoho.in.',
   yahoo: 'Yahoo: bắt buộc dùng Mật khẩu ứng dụng (Account security → Generate app password).',
+  lark: 'Lark Mail: KHÔNG dùng mật khẩu đăng nhập Lark. Mở app Lark trên máy tính → Cài đặt (Settings) → Email → Đăng nhập ứng dụng email bên thứ ba (Third-party email client login) → Set Up Now → Generate, rồi dán mật khẩu được tạo vào đây. Nếu không thấy mục này, quản trị viên Lark phải bật quyền dùng ứng dụng email bên thứ ba.',
   hosting: 'Mail hosting (cPanel...): máy chủ thường là mail.<tên miền>, cổng 465 SSL. Kiểm tra lại trong trang quản lý hosting nếu không kết nối được.',
 };
 
@@ -53,6 +56,8 @@ async function detect(email) {
   const mx = (await lookupMx(domain)).join(' ');
   if (/google\.com|googlemail\.com/.test(mx)) return { provider: 'google', ...PRESETS.gmail, label: 'Google (Gmail / Workspace)', note: NOTES.google };
   if (/outlook\.com|office365|microsoft/.test(mx)) return { provider: 'outlook', ...PRESETS.outlook, note: NOTES.outlook };
+  if (/larksuite\.com|larkoffice\.com/.test(mx)) return { provider: 'lark', ...PRESETS.lark, note: NOTES.lark };
+  if (/feishu\.cn/.test(mx)) return { provider: 'lark', ...PRESETS.feishu, note: NOTES.lark };
   if (/zoho/.test(mx)) return { provider: 'zoho', ...PRESETS.zoho, note: NOTES.zoho };
   if (/yahoo/.test(mx)) return { provider: 'yahoo', ...PRESETS.yahoo, note: NOTES.yahoo };
   return { provider: 'hosting', label: 'Mail hosting', host: `mail.${domain}`, port: 465, secure: true, note: NOTES.hosting };

@@ -25,7 +25,7 @@ export interface SmtpInput extends SmtpConfig {
 }
 
 export interface SmtpDetect {
-  provider: 'google' | 'outlook' | 'zoho' | 'yahoo' | 'hosting';
+  provider: 'google' | 'outlook' | 'zoho' | 'yahoo' | 'lark' | 'hosting';
   label: string;
   host: string;
   port: number;
