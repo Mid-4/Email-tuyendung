@@ -65,8 +65,8 @@ function transport(acc) {
     secure: !!acc.secure, // true = SSL/TLS (465), false = STARTTLS (587)
     requireTLS: !acc.secure,
     auth: { user: acc.username || acc.email, pass: acc.password },
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
   });
 }
 
@@ -79,15 +79,50 @@ function friendly(e) {
   return m;
 }
 
-async function verify(acc) {
+const CONNECT_ERRORS = ['ENOTFOUND', 'EDNS', 'ETIMEDOUT', 'ECONNECTION', 'ECONNREFUSED', 'ESOCKET'];
+
+async function tryVerify(acc) {
   const t = transport(acc);
   try {
     await t.verify();
-  } catch (e) {
-    throw new Error(friendly(e));
   } finally {
     t.close();
   }
+}
+
+/**
+ * Kiểm tra đăng nhập SMTP. Nếu KHÔNG KẾT NỐI được (sai máy chủ/cổng — hay gặp khi app đoán cấu hình mail hosting),
+ * tự thử các cấu hình phổ biến: đổi SSL 465 <-> STARTTLS 587, smtp.<miền>, mail.<miền>.
+ * Sai mật khẩu thì dừng ngay (máy chủ đúng rồi). Trả về cấu hình chạy được.
+ */
+async function verify(acc) {
+  const domain = acc.email.split('@')[1];
+  const ssl = (host) => ({ host, port: 465, secure: true });
+  const tls = (host) => ({ host, port: 587, secure: false });
+  const swap = acc.secure ? tls(acc.host) : ssl(acc.host);
+  const candidates = [
+    { host: acc.host, port: acc.port, secure: acc.secure },
+    swap,
+    ssl(`smtp.${domain}`),
+    tls(`smtp.${domain}`),
+    ssl(`mail.${domain}`),
+    tls(`mail.${domain}`),
+  ].filter((c, i, all) => all.findIndex((x) => x.host === c.host && x.port === c.port && x.secure === c.secure) === i);
+
+  let firstError = null;
+  for (const c of candidates) {
+    try {
+      await tryVerify({ ...acc, ...c });
+      return { ...acc, ...c };
+    } catch (e) {
+      firstError ??= e;
+      if (!CONNECT_ERRORS.includes(e?.code)) throw new Error(friendly(e)); // sai mật khẩu... -> không thử tiếp
+    }
+  }
+  throw new Error(
+    `${friendly(firstError)} Đã thử tự động: ${candidates.map((c) => `${c.host}:${c.port}`).join(', ')} — đều không được. ` +
+      'Hãy xem đúng máy chủ SMTP trong trang quản lý email/hosting và nhập ở "Cấu hình máy chủ".',
+  );
 }
 
 /** Gửi 1 thư MIME đã dựng sẵn. */

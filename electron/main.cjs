@@ -147,8 +147,8 @@ ipcMain.handle('smtp:add', async (_e, input) => {
     password: input.password || old?.password || '',
   };
   if (!acc.password) throw new Error('Chưa nhập mật khẩu.');
-  await smtp.verify(acc);
-  const accounts = [...s.accounts.filter((a) => a.email !== email), acc];
+  const working = await smtp.verify(acc); // có thể là cấu hình khác nếu app tự dò ra
+  const accounts = [...s.accounts.filter((a) => a.email !== email), working];
   return publicSettings(store.save({ accounts, activeEmail: email }));
 });
 
