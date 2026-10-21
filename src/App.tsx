@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Account, Progress, Settings, SettingsPatch, SmtpConfig, Template, UpdateStatus } from './types';
-import { buildVars, errMsg, formatDate, leftoverVars, MISSING_HINT, parseEmails, render, todayIso } from './lib';
+import { addMinutes, buildVars, errMsg, formatDate, leftoverVars, MISSING_HINT, parseEmails, render, todayIso } from './lib';
 import SettingsModal from './components/SettingsModal';
 import SmtpModal from './components/SmtpModal';
 import TemplateEditor from './components/TemplateEditor';
@@ -45,6 +45,9 @@ export default function App() {
   const [emailsText, setEmailsText] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('09:00');
+  const [timeOverrides, setTimeOverrides] = useState<Record<string, string>>({});
+  const [stepMin, setStepMin] = useState(30);
+  const [previewTo, setPreviewTo] = useState('');
   const [tab, setTab] = useState<'preview' | 'edit'>('preview');
   const [draft, setDraft] = useState<Template | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -88,15 +91,21 @@ export default function App() {
 
   const parsed = useMemo(() => parseEmails(emailsText), [emailsText]);
 
+  // Giờ riêng từng ứng viên (key = email viết thường); không có thì dùng giờ chung.
+  const timeFor = (email: string) => timeOverrides[email.toLowerCase()] ?? time;
+  const multi = parsed.valid.length >= 2;
+  // Ứng viên đang xem trước (bấm vào dòng trong danh sách giờ); mặc định người đầu tiên.
+  const previewEmail = parsed.valid.find((e) => e.toLowerCase() === previewTo) ?? parsed.valid[0] ?? '';
+
   const preview = useMemo(() => {
     if (!settings || !current) return null;
-    const vars = buildVars(current, settings, date, time, parsed.valid[0] ?? '');
+    const vars = buildVars(current, settings, date, previewEmail ? timeFor(previewEmail) : time, previewEmail);
     const subject = render(current.subject, vars);
     const body = render(current.body, vars);
     // {{email}} luôn được điền lúc gửi theo từng người nên không tính là thiếu.
     const missing = leftoverVars(subject + '\n' + body).filter((k) => k !== 'email');
     return { subject, body, missing };
-  }, [settings, current, date, time, parsed.valid]);
+  }, [settings, current, date, time, previewEmail, timeOverrides]);
 
   if (!settings) return <div className="h-screen grid place-items-center text-neutral-500">Đang tải...</div>;
 
@@ -231,7 +240,9 @@ export default function App() {
             ? 'Có email không hợp lệ'
             : !date
               ? 'Chưa chọn ngày phỏng vấn'
-              : preview && preview.missing.length > 0
+              : parsed.valid.some((e) => !timeFor(e))
+                ? 'Có ứng viên chưa có giờ phỏng vấn'
+                : preview && preview.missing.length > 0
                 ? `Mail còn thiếu {{${preview.missing[0]}}}`
                 : '';
 
@@ -240,7 +251,7 @@ export default function App() {
       setConfirmOpen(false);
       if (!saved) return;
       const mails = parsed.valid.map((to) => {
-        const vars = buildVars(saved, settings, date, time, to);
+        const vars = buildVars(saved, settings, date, timeFor(to), to);
         return { to, subject: render(saved.subject, vars), text: render(saved.body, vars) };
       });
       setProgress(mails.map((m, index) => ({ index, to: m.to, status: 'pending' })));
@@ -251,6 +262,8 @@ export default function App() {
         const failed = results.filter((r) => !r.ok);
         if (failed.length === 0) {
           setEmailsText('');
+          setTimeOverrides({});
+          setPreviewTo('');
           setNotice({ kind: 'ok', text: `Đã gửi xong ${results.length} mail bộ phận ${saved.name}.` });
         } else {
           // Giữ lại email lỗi trong ô nhập để bấm gửi lại.
@@ -264,6 +277,12 @@ export default function App() {
         setSending(false);
       }
     });
+
+  /** Xếp giờ lần lượt từ giờ chung, mỗi người cách nhau stepMin phút. */
+  const scheduleTimes = () =>
+    setTimeOverrides(Object.fromEntries(parsed.valid.map((e, i) => [e.toLowerCase(), addMinutes(time, i * stepMin)])));
+  const setTimeOf = (email: string, v: string) => setTimeOverrides((o) => ({ ...o, [email.toLowerCase()]: v }));
+  const sameTimeForAll = parsed.valid.every((e) => timeFor(e) === time);
 
   const { ngay, thu } = formatDate(date);
   const pastDate = !!date && date < todayIso();
@@ -426,15 +445,84 @@ export default function App() {
           </div>
 
           <div>
-            <label className={label}>Ngày phỏng vấn</label>
+            <label className={label}>Ngày phỏng vấn {multi && <span className="normal-case">· giờ chung</span>}</label>
             <div className="grid grid-cols-[1fr_120px] gap-2">
               <input className={field} type="date" value={date} disabled={sending} onChange={(e) => setDate(e.target.value)} />
-              <input className={field} type="time" value={time} disabled={sending} onChange={(e) => setTime(e.target.value)} />
+              <input
+                className={field}
+                type="time"
+                value={time}
+                title={multi ? 'Giờ chung — ứng viên chưa đặt giờ riêng sẽ dùng giờ này' : ''}
+                disabled={sending}
+                onChange={(e) => setTime(e.target.value)}
+              />
             </div>
             {date && (
               <div className={`mt-1.5 text-xs ${pastDate ? 'text-amber-400' : 'text-neutral-400'}`}>
-                {thu}, {ngay} lúc {time}
+                {thu}, {ngay} {sameTimeForAll ? `lúc ${time}` : '· giờ theo từng ứng viên'}
                 {pastDate && ' — ngày đã qua!'}
+              </div>
+            )}
+
+            {multi && (
+              <div className="mt-3 rounded border border-neutral-800 bg-neutral-900/40">
+                <div className="px-3 py-2 border-b border-neutral-800 text-xs space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-neutral-400 font-medium flex-1">Giờ từng ứng viên</span>
+                    <button
+                      className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40"
+                      disabled={sending || sameTimeForAll}
+                      title="Đặt tất cả về giờ chung"
+                      onClick={() => setTimeOverrides({})}
+                    >
+                      Cùng giờ chung
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 text-neutral-500">
+                    <button
+                      className="px-2 py-0.5 rounded bg-sky-800 hover:bg-sky-700 text-sky-100"
+                      disabled={sending}
+                      title={`Xếp lần lượt từ ${time}, mỗi người cách nhau ${stepMin} phút`}
+                      onClick={scheduleTimes}
+                    >
+                      Xếp lần lượt từ {time}
+                    </button>
+                    <span>cách nhau</span>
+                    <input
+                      className="w-12 rounded bg-neutral-900 border border-neutral-700 px-1.5 py-0.5 text-center text-neutral-200 outline-none focus:border-sky-500"
+                      type="number"
+                      min={5}
+                      step={5}
+                      value={stepMin}
+                      disabled={sending}
+                      onChange={(e) => setStepMin(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                    <span>phút</span>
+                  </div>
+                </div>
+                <ul className="max-h-56 overflow-auto py-1">
+                  {parsed.valid.map((e) => {
+                    const active = e === previewEmail;
+                    return (
+                      <li
+                        key={e}
+                        className={`flex items-center gap-2 px-3 py-1 cursor-pointer ${active ? 'bg-sky-950/60' : 'hover:bg-neutral-800/50'}`}
+                        title="Bấm để xem trước mail của ứng viên này"
+                        onClick={() => setPreviewTo(e.toLowerCase())}
+                      >
+                        <span className={`flex-1 truncate font-mono text-xs ${active ? 'text-sky-300' : 'text-neutral-300'}`}>{e}</span>
+                        <input
+                          className="w-[104px] rounded bg-neutral-900 border border-neutral-700 px-2 py-1 text-xs outline-none focus:border-sky-500"
+                          type="time"
+                          value={timeFor(e)}
+                          disabled={sending}
+                          onClick={(ev) => ev.stopPropagation()}
+                          onChange={(ev) => setTimeOf(e, ev.target.value)}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </div>
@@ -521,9 +609,12 @@ export default function App() {
                   </div>
                   <div>
                     <span className="inline-block w-16 text-neutral-500">Đến:</span>
-                    {parsed.valid[0] ?? '—'}
-                    {parsed.valid.length > 1 && (
-                      <span className="text-neutral-500"> và {parsed.valid.length - 1} người khác (mỗi người 1 thư riêng)</span>
+                    {previewEmail || '—'}
+                    {multi && (
+                      <span className="text-neutral-500">
+                        {' '}
+                        — đang xem {parsed.valid.indexOf(previewEmail) + 1}/{parsed.valid.length} thư (mỗi người 1 thư riêng, bấm tên bên trái để xem thư người khác)
+                      </span>
                     )}
                   </div>
                   <div className="text-neutral-200">
@@ -549,10 +640,28 @@ export default function App() {
               <li>Bộ phận: <b>{saved.name}</b></li>
               <li>Số ứng viên: <b>{parsed.valid.length}</b> (mỗi người 1 thư riêng)</li>
               <li>
-                Phỏng vấn: <b>{thu}, {ngay} lúc {time}</b>
+                Phỏng vấn: <b>{thu}, {ngay}</b>
+                {sameTimeForAll && (
+                  <>
+                    {' '}
+                    lúc <b>{time}</b>
+                  </>
+                )}
               </li>
               <li>Gửi từ: <b>{settings.activeEmail}</b> ({accountKind(activeAccount)})</li>
             </ul>
+            {!sameTimeForAll && (
+              <div className="max-h-48 overflow-auto rounded border border-neutral-800 text-sm">
+                {[...parsed.valid]
+                  .sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
+                  .map((e) => (
+                    <div key={e} className="flex justify-between gap-3 px-3 py-1 odd:bg-neutral-800/40">
+                      <span className="truncate font-mono text-xs text-neutral-300">{e}</span>
+                      <b className="tabular-nums">{timeFor(e)}</b>
+                    </div>
+                  ))}
+              </div>
+            )}
             {pastDate && <div className="text-sm text-amber-400">⚠ Ngày phỏng vấn đã qua — kiểm tra lại.</div>}
             <div className="flex justify-end gap-2">
               <button className="px-4 py-2 rounded text-sm bg-neutral-800 hover:bg-neutral-700" onClick={() => setConfirmOpen(false)}>

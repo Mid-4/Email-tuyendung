@@ -110,3 +110,11 @@ export function todayIso(offsetDays = 0): string {
   d.setDate(d.getDate() + offsetDays);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/** "09:00" + 90 phút -> "10:30" (quá nửa đêm thì quay vòng). */
+export function addMinutes(hhmm: string, minutes: number): string {
+  const m = hhmm.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return hhmm;
+  const total = (((+m[1] * 60 + +m[2] + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
