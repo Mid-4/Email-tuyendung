@@ -144,7 +144,8 @@ ipcMain.handle('smtp:add', async (_e, input) => {
     secure: !!input.secure,
     username: String(input.username || '').trim() || email,
     // Để trống mật khẩu khi sửa tài khoản cũ = giữ mật khẩu cũ.
-    password: input.password || old?.password || '',
+    // trim: copy mật khẩu ứng dụng hay dính khoảng trắng / xuống dòng ở 2 đầu -> Lark/Gmail báo sai mật khẩu.
+    password: String(input.password || '').trim() || old?.password || '',
   };
   if (!acc.password) throw new Error('Chưa nhập mật khẩu.');
   const working = await smtp.verify(acc); // có thể là cấu hình khác nếu app tự dò ra
