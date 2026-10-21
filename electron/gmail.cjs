@@ -241,4 +241,4 @@ async function sendMail(accessToken, mail) {
   return data.id;
 }
 
-module.exports = { login, refreshAccessToken, revoke, sendMail };
+module.exports = { login, refreshAccessToken, revoke, sendMail, buildMime };

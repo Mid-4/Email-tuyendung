@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Progress, Settings, SettingsPatch, Template, UpdateStatus } from './types';
+import type { Account, Progress, Settings, SettingsPatch, SmtpConfig, Template, UpdateStatus } from './types';
 import { buildVars, errMsg, formatDate, leftoverVars, MISSING_HINT, parseEmails, render, todayIso } from './lib';
 import SettingsModal from './components/SettingsModal';
+import SmtpModal from './components/SmtpModal';
 import TemplateEditor from './components/TemplateEditor';
 
-const ADD_ACCOUNT = '__add__';
+const ADD_GOOGLE = '__add_google__';
+const ADD_SMTP = '__add_smtp__';
 
-/** Gmail cá nhân (@gmail.com / @googlemail.com) hay mail công ty (Google Workspace). */
-const accountKind = (email: string) => (/@(gmail|googlemail)\.com$/i.test(email) ? 'cá nhân' : 'công ty');
+/** Nhãn loại tài khoản hiện cạnh email. */
+const accountKind = (a?: Account) =>
+  !a ? '' : a.type === 'smtp' ? 'SMTP' : /@(gmail|googlemail)\.com$/i.test(a.email) ? 'Gmail cá nhân' : 'Google Workspace';
 
 type Notice = { kind: 'ok' | 'err' | 'info'; text: string } | null;
 
@@ -45,6 +48,7 @@ export default function App() {
   const [tab, setTab] = useState<'preview' | 'edit'>('preview');
   const [draft, setDraft] = useState<Template | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [smtpModal, setSmtpModal] = useState<{ initial: SmtpConfig | null } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [sending, setSending] = useState(false);
@@ -96,6 +100,8 @@ export default function App() {
 
   if (!settings) return <div className="h-screen grid place-items-center text-neutral-500">Đang tải...</div>;
 
+  const activeAccount = settings.accounts.find((a) => a.email === settings.activeEmail);
+
   // --- Hành động ---
 
   const run = async (fn: () => Promise<void>) => {
@@ -125,8 +131,15 @@ export default function App() {
 
   const switchAccount = (email: string) =>
     run(async () => {
-      if (email === ADD_ACCOUNT) return login();
+      if (email === ADD_GOOGLE) return login();
+      if (email === ADD_SMTP) return setSmtpModal({ initial: null });
       setSettings(await window.api.switchAccount(email));
+    });
+
+  const editSmtp = () =>
+    run(async () => {
+      const initial = await window.api.getSmtp(settings.activeEmail);
+      if (initial) setSmtpModal({ initial });
     });
 
   const logout = () =>
@@ -207,7 +220,7 @@ export default function App() {
   // --- Gửi ---
 
   const blockReason = !settings.loggedIn
-    ? 'Chưa đăng nhập Gmail'
+    ? 'Chưa có tài khoản gửi'
     : !saved
       ? 'Chưa có bộ phận nào'
       : dirty
@@ -277,25 +290,40 @@ export default function App() {
               onChange={(e) => switchAccount(e.target.value)}
             >
               {settings.accounts.map((a) => (
-                <option key={a} value={a}>
-                  {a} ({accountKind(a)})
+                <option key={a.email} value={a.email}>
+                  {a.email} ({accountKind(a)})
                 </option>
               ))}
-              <option value={ADD_ACCOUNT}>+ Thêm tài khoản khác...</option>
+              <option value={ADD_GOOGLE}>+ Thêm tài khoản Google (Gmail / Workspace)...</option>
+              <option value={ADD_SMTP}>+ Thêm email khác (SMTP)...</option>
             </select>
+            {activeAccount?.type === 'smtp' && (
+              <button className="text-neutral-400 hover:text-neutral-100" disabled={sending} onClick={editSmtp}>
+                Sửa
+              </button>
+            )}
             {loggingIn && <span className="text-sky-400">Đang chờ đăng nhập...</span>}
             <button className="text-red-400 hover:text-red-300" disabled={sending} onClick={logout}>
               Đăng xuất
             </button>
           </div>
         ) : (
-          <button
-            className="px-4 py-1.5 rounded bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-200"
-            onClick={login}
-            title={loggingIn ? 'Bấm lại để mở lại trang đăng nhập' : ''}
-          >
-            {loggingIn ? 'Đang chờ đăng nhập... (bấm để thử lại)' : 'Đăng nhập Gmail'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              className="px-4 py-1.5 rounded bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-200"
+              onClick={login}
+              title="Gmail cá nhân hoặc email công ty chạy trên Google Workspace"
+            >
+              {loggingIn ? 'Đang chờ đăng nhập... (bấm để thử lại)' : 'Đăng nhập Google'}
+            </button>
+            <button
+              className="px-4 py-1.5 rounded bg-neutral-800 text-sm font-medium hover:bg-neutral-700"
+              onClick={() => setSmtpModal({ initial: null })}
+              title="Email công ty ở Zoho, Microsoft 365, Yahoo, mail hosting..."
+            >
+              Email khác (SMTP)
+            </button>
+          </div>
         )}
         <button className="text-sm text-neutral-400 hover:text-neutral-100" onClick={() => setShowSettings(true)}>
           ⚙ Cài đặt
@@ -320,13 +348,19 @@ export default function App() {
           )}
         </div>
       )}
-      {!settings.clientId && (
+      {settings.accounts.length === 0 && (
         <div className="px-5 py-2 text-sm bg-amber-950 text-amber-200 border-b border-amber-900">
-          Chưa cấu hình Google Client ID.{' '}
-          <button className="underline" onClick={() => setShowSettings(true)}>
-            Mở Cài đặt
-          </button>{' '}
-          (xem hướng dẫn trong README.md).
+          Chưa có tài khoản gửi. Email Google (Gmail / Workspace): bấm <b>Đăng nhập Google</b>
+          {!settings.clientId && (
+            <>
+              {' '}(cần nhập Client ID trong{' '}
+              <button className="underline" onClick={() => setShowSettings(true)}>
+                Cài đặt
+              </button>
+              )
+            </>
+          )}
+          . Email công ty khác (Zoho, Microsoft 365, hosting...): bấm <b>Email khác (SMTP)</b>.
         </div>
       )}
       {notice && (
@@ -517,7 +551,7 @@ export default function App() {
               <li>
                 Phỏng vấn: <b>{thu}, {ngay} lúc {time}</b>
               </li>
-              <li>Gửi từ: <b>{settings.activeEmail}</b> ({accountKind(settings.activeEmail)})</li>
+              <li>Gửi từ: <b>{settings.activeEmail}</b> ({accountKind(activeAccount)})</li>
             </ul>
             {pastDate && <div className="text-sm text-amber-400">⚠ Ngày phỏng vấn đã qua — kiểm tra lại.</div>}
             <div className="flex justify-end gap-2">
@@ -533,6 +567,20 @@ export default function App() {
       )}
 
       {showSettings && <SettingsModal settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />}
+      {smtpModal && (
+        <SmtpModal
+          initial={smtpModal.initial}
+          onSaved={(s) => {
+            setSettings(s);
+            setNotice({ kind: 'ok', text: `Đã kết nối ${s.activeEmail} (SMTP) — đang dùng tài khoản này để gửi.` });
+          }}
+          onUseGoogle={() => {
+            setSmtpModal(null);
+            login();
+          }}
+          onClose={() => setSmtpModal(null)}
+        />
+      )}
     </div>
   );
 }

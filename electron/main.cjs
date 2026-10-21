@@ -6,6 +6,7 @@ const fs = require('node:fs');
 
 const store = require('./store.cjs');
 const gmail = require('./gmail.cjs');
+const smtp = require('./smtp.cjs');
 
 // Locale vi để ô chọn ngày hiển thị dd/mm/yyyy.
 app.commandLine.appendSwitch('lang', 'vi');
@@ -52,7 +53,7 @@ function publicSettings(s) {
   const { clientSecret, accounts, ...rest } = s;
   return {
     ...rest,
-    accounts: accounts.map((a) => a.email),
+    accounts: accounts.map((a) => ({ email: a.email, type: a.type })),
     hasClientSecret: !!clientSecret,
     loggedIn: !!s.activeEmail,
   };
@@ -113,11 +114,50 @@ ipcMain.handle('auth:login', async () => {
   if (!r.email) throw new Error('Google không trả về địa chỉ email, hãy thử lại.');
   // Đăng nhập lại cùng tài khoản -> thay token cũ (thu hồi token cũ cho gọn).
   const old = s.accounts.find((a) => a.email === r.email);
-  if (old && old.refreshToken !== r.refreshToken) gmail.revoke(old.refreshToken);
-  const accounts = [...s.accounts.filter((a) => a.email !== r.email), { email: r.email, refreshToken: r.refreshToken }];
+  if (old?.type === 'google' && old.refreshToken !== r.refreshToken) gmail.revoke(old.refreshToken);
+  const accounts = [
+    ...s.accounts.filter((a) => a.email !== r.email),
+    { type: 'google', email: r.email, refreshToken: r.refreshToken },
+  ];
   access.set(r.email, { token: r.accessToken, expiresAt: r.expiresAt });
   win?.focus();
   return publicSettings(store.save({ accounts, activeEmail: r.email }));
+});
+
+// --- Email khác (SMTP) ---
+
+ipcMain.handle('smtp:detect', (_e, email) => smtp.detect(email));
+
+/** Kiểm tra kết nối + đăng nhập SMTP thật, đạt mới lưu tài khoản. */
+ipcMain.handle('smtp:add', async (_e, input) => {
+  const email = String(input.email || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email không hợp lệ.');
+  const port = Number(input.port);
+  if (!input.host || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Máy chủ / cổng SMTP không hợp lệ.');
+  const s = store.load();
+  const old = s.accounts.find((a) => a.email === email && a.type === 'smtp');
+  const acc = {
+    type: 'smtp',
+    email,
+    host: String(input.host).trim(),
+    port,
+    secure: !!input.secure,
+    username: String(input.username || '').trim() || email,
+    // Để trống mật khẩu khi sửa tài khoản cũ = giữ mật khẩu cũ.
+    password: input.password || old?.password || '',
+  };
+  if (!acc.password) throw new Error('Chưa nhập mật khẩu.');
+  await smtp.verify(acc);
+  const accounts = [...s.accounts.filter((a) => a.email !== email), acc];
+  return publicSettings(store.save({ accounts, activeEmail: email }));
+});
+
+/** Cấu hình SMTP đã lưu (không kèm mật khẩu) để mở lại form sửa. */
+ipcMain.handle('smtp:get', (_e, email) => {
+  const acc = store.load().accounts.find((a) => a.email === email && a.type === 'smtp');
+  if (!acc) return null;
+  const { password, ...rest } = acc;
+  return rest;
 });
 
 ipcMain.handle('auth:switch', (_e, email) => {
@@ -129,7 +169,7 @@ ipcMain.handle('auth:switch', (_e, email) => {
 ipcMain.handle('auth:logout', async (_e, email) => {
   const s = store.load();
   const acc = s.accounts.find((a) => a.email === email);
-  if (acc) await gmail.revoke(acc.refreshToken);
+  if (acc?.type === 'google') await gmail.revoke(acc.refreshToken);
   access.delete(email);
   const accounts = s.accounts.filter((a) => a.email !== email);
   const activeEmail = s.activeEmail === email ? accounts[0]?.email ?? '' : s.activeEmail;
@@ -140,7 +180,7 @@ async function getAccessToken(email) {
   const cached = access.get(email);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
   const s = store.load();
-  const acc = s.accounts.find((a) => a.email === email);
+  const acc = s.accounts.find((a) => a.email === email && a.type === 'google');
   if (!acc) throw new Error(`Tài khoản ${email} chưa đăng nhập.`);
   try {
     const r = await gmail.refreshAccessToken({ clientId: s.clientId, clientSecret: s.clientSecret, refreshToken: acc.refreshToken });
@@ -183,11 +223,29 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
   if (sending) throw new Error('Đang gửi đợt khác.');
   const s = store.load();
   const from = s.activeEmail;
-  if (!from) throw new Error('Chưa đăng nhập Gmail.');
+  const account = s.accounts.find((a) => a.email === from);
+  if (!account) throw new Error('Chưa có tài khoản gửi — đăng nhập Google hoặc thêm email SMTP.');
   sending = true;
   cancelRequested = false;
   const logo = loadLogo();
   const results = [];
+  // SMTP: giữ 1 kết nối cho cả đợt gửi.
+  const smtpTransport = account.type === 'smtp' ? smtp.transport(account) : null;
+
+  const sendOne = async (mail) => {
+    if (smtpTransport) {
+      await smtp.sendRaw(smtpTransport, { from, to: mail.to, raw: gmail.buildMime(mail) });
+      return;
+    }
+    try {
+      await gmail.sendMail(await getAccessToken(from), mail);
+    } catch (err) {
+      if (err.status !== 401) throw err;
+      access.delete(from); // token bị từ chối -> đổi token mới, thử lại 1 lần
+      await gmail.sendMail(await getAccessToken(from), mail);
+    }
+  };
+
   try {
     for (let i = 0; i < mails.length; i++) {
       const m = mails[i];
@@ -199,13 +257,7 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
       sendProgress({ index: i, to: m.to, status: 'sending' });
       const mail = { fromName: s.senderName, fromEmail: from, ...m, logo };
       try {
-        try {
-          await gmail.sendMail(await getAccessToken(from), mail);
-        } catch (err) {
-          if (err.status !== 401) throw err;
-          access.delete(from); // token bị từ chối -> đổi token mới, thử lại 1 lần
-          await gmail.sendMail(await getAccessToken(from), mail);
-        }
+        await sendOne(mail);
         results.push({ to: m.to, ok: true });
         sendProgress({ index: i, to: m.to, status: 'sent' });
       } catch (err) {
@@ -216,6 +268,7 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
     }
   } finally {
     sending = false;
+    smtpTransport?.close();
   }
   return results;
 });

@@ -5,12 +5,40 @@ export interface Template {
   body: string;
 }
 
+export interface Account {
+  email: string;
+  type: 'google' | 'smtp';
+}
+
+export interface SmtpConfig {
+  email: string;
+  host: string;
+  port: number;
+  /** true = SSL/TLS (465), false = STARTTLS (587) */
+  secure: boolean;
+  username: string;
+}
+
+export interface SmtpInput extends SmtpConfig {
+  /** Để trống khi sửa = giữ mật khẩu cũ. */
+  password: string;
+}
+
+export interface SmtpDetect {
+  provider: 'google' | 'outlook' | 'zoho' | 'yahoo' | 'hosting';
+  label: string;
+  host: string;
+  port: number;
+  secure: boolean;
+  note: string;
+}
+
 export interface Settings {
   clientId: string;
   hasClientSecret: boolean;
   loggedIn: boolean;
-  /** Các tài khoản Gmail đã đăng nhập (công ty + cá nhân). */
-  accounts: string[];
+  /** Các tài khoản gửi đã thêm: Google (OAuth) hoặc SMTP. */
+  accounts: Account[];
   /** Tài khoản đang dùng để gửi. */
   activeEmail: string;
   redirectPort: number;
@@ -62,6 +90,9 @@ declare global {
       resetTemplates(): Promise<Settings>;
       login(): Promise<Settings>;
       switchAccount(email: string): Promise<Settings>;
+      detectSmtp(email: string): Promise<SmtpDetect>;
+      addSmtp(input: SmtpInput): Promise<Settings>;
+      getSmtp(email: string): Promise<SmtpConfig | null>;
       logout(email: string): Promise<Settings>;
       sendMails(mails: OutMail[]): Promise<MailResult[]>;
       cancelSend(): Promise<void>;

@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('api', {
 
   login: () => ipcRenderer.invoke('auth:login'),
   switchAccount: (email) => ipcRenderer.invoke('auth:switch', email),
+  detectSmtp: (email) => ipcRenderer.invoke('smtp:detect', email),
+  addSmtp: (input) => ipcRenderer.invoke('smtp:add', input),
+  getSmtp: (email) => ipcRenderer.invoke('smtp:get', email),
   logout: (email) => ipcRenderer.invoke('auth:logout', email),
 
   sendMails: (mails) => ipcRenderer.invoke('mail:send', { mails }),

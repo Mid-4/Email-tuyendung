@@ -5,7 +5,9 @@ App desktop (Electron) gửi mail mời phỏng vấn theo bộ phận qua Gmail
 - **Trái:** chọn bộ phận · nhập nhiều email ứng viên · chọn ngày + giờ phỏng vấn · nút Gửi.
 - **Phải:** xem trước mail của bộ phận đang chọn (biến còn thiếu tô vàng) · tab **Sửa mẫu** để sửa/thêm/xoá bộ phận.
 - Mỗi ứng viên nhận **1 thư riêng** (không thấy email người khác). Thư nằm trong mục *Đã gửi* của Gmail.
-- Đăng nhập **nhiều tài khoản cùng lúc** (mail công ty + Gmail cá nhân), chọn tài khoản gửi ở ô **Gửi từ**; mỗi tài khoản đăng nhập 1 lần (lưu mã hoá trên máy), đăng xuất riêng từng cái.
+- Nhiều tài khoản gửi cùng lúc, chọn ở ô **Gửi từ**:
+  - **Đăng nhập Google**: Gmail cá nhân + email công ty chạy trên Google Workspace (vd @kozmozstudio.com).
+  - **Email khác (SMTP)**: email công ty ở Zoho, Microsoft 365/Outlook, Yahoo, mail hosting (cPanel...). Nhập email + mật khẩu, app tự nhận diện máy chủ và kiểm tra kết nối trước khi lưu. Thư gửi qua SMTP thường **không** tự lưu vào mục Đã gửi của hộp thư.
 - App chỉ xin quyền **gửi mail** (`gmail.send`) — không đọc được hộp thư.
 
 ## Chạy
