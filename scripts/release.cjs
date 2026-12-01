@@ -35,7 +35,10 @@ if (arg !== 'retry') {
   run('git add package.json package-lock.json');
   run(`git commit -m "Release v${version}"`);
   run(`git tag v${version}`);
-  run(`git push origin HEAD v${version}`); // tag thường (lightweight) không đi theo --follow-tags nên push thẳng
+  // tag thường (lightweight) không đi theo --follow-tags nên push thẳng.
+  // Push bằng chính token này (máy có thể đang lưu đăng nhập GitHub của tài khoản khác).
+  const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
+  run(`git -c credential.helper= -c "http.extraHeader=Authorization: Basic ${auth}" push origin HEAD v${version}`);
 }
 
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
