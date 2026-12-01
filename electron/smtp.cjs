@@ -2,7 +2,36 @@
 // Dùng chung bản MIME (kèm logo) với đường Gmail API, chỉ khác chỗ gửi.
 
 const dns = require('node:dns').promises;
+const tls = require('node:tls');
+const { execFile } = require('node:child_process');
 const nodemailer = require('nodemailer');
+
+/**
+ * Chứng chỉ gốc trong kho Windows. Node chỉ tin bộ CA đóng gói sẵn, nên máy có phần mềm diệt virus / tường lửa
+ * quét SSL (Kaspersky, ESET, Avast...) sẽ báo "self signed certificate in certificate chain".
+ * Các phần mềm đó cài CA của chúng vào kho Windows -> nạp thêm vào để vẫn kiểm tra chứng chỉ mà không bị chặn.
+ */
+let systemCaPromise = null;
+function systemCa() {
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  systemCaPromise ??= new Promise((resolve) => {
+    const ps =
+      'Get-ChildItem Cert:\\LocalMachine\\Root,Cert:\\CurrentUser\\Root,Cert:\\LocalMachine\\CA,Cert:\\CurrentUser\\CA ' +
+      '| ForEach-Object { [Convert]::ToBase64String($_.RawData) }';
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 15000, windowsHide: true, maxBuffer: 32 << 20 }, (err, out) => {
+      if (err) return resolve([]);
+      const pems = [...new Set(String(out).split(/\r?\n/).map((s) => s.trim()).filter(Boolean))].map(
+        (b64) => `-----BEGIN CERTIFICATE-----\n${b64.match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----`,
+      );
+      resolve(pems);
+    });
+  });
+  return systemCaPromise;
+}
+
+async function caList() {
+  return [...tls.rootCertificates, ...(await systemCa())];
+}
 
 const PRESETS = {
   zoho: { label: 'Zoho Mail', host: 'smtp.zoho.com', port: 465, secure: true },
@@ -63,21 +92,27 @@ async function detect(email) {
   return { provider: 'hosting', label: 'Mail hosting', host: `mail.${domain}`, port: 465, secure: true, note: NOTES.hosting };
 }
 
-function transport(acc) {
+async function transport(acc) {
   return nodemailer.createTransport({
     host: acc.host,
     port: Number(acc.port),
     secure: !!acc.secure, // true = SSL/TLS (465), false = STARTTLS (587)
     requireTLS: !acc.secure,
     auth: { user: acc.username || acc.email, pass: acc.password },
+    tls: { ca: await caList() },
     connectionTimeout: 10000,
     greetingTimeout: 10000,
   });
 }
 
+const isCertError = (e) => /certificate|self[- ]signed|CERT_|unable to verify/i.test(String(e?.message || e) + (e?.code || ''));
+
 /** Lỗi SMTP thường gặp -> câu dễ hiểu. */
 function friendly(e) {
   const m = String(e?.message || e);
+  if (isCertError(e))
+    return `Kết nối mã hoá bị chặn (${m}). Máy này có phần mềm diệt virus / tường lửa đang quét SSL. ` +
+      'Tắt mục quét email / quét kết nối mã hoá (SSL/TLS scanning) trong phần mềm đó, hoặc thêm app vào danh sách loại trừ, rồi thử lại.';
   if (e?.code === 'EAUTH' || /535|auth/i.test(m)) return `Sai email/mật khẩu hoặc nhà cung cấp chặn đăng nhập SMTP (${m}). Nếu tài khoản bật xác minh 2 bước, hãy dùng Mật khẩu ứng dụng.`;
   if (['ENOTFOUND', 'EDNS'].includes(e?.code)) return `Không tìm thấy máy chủ ${e?.hostname || ''} — kiểm tra lại ô Máy chủ SMTP.`;
   if (['ETIMEDOUT', 'ECONNECTION', 'ECONNREFUSED', 'ESOCKET'].includes(e?.code)) return `Không kết nối được máy chủ SMTP (${m}). Kiểm tra máy chủ/cổng/kiểu bảo mật, hoặc mạng đang chặn cổng.`;
@@ -87,7 +122,7 @@ function friendly(e) {
 const CONNECT_ERRORS = ['ENOTFOUND', 'EDNS', 'ETIMEDOUT', 'ECONNECTION', 'ECONNREFUSED', 'ESOCKET'];
 
 async function tryVerify(acc) {
-  const t = transport(acc);
+  const t = await transport(acc);
   try {
     await t.verify();
   } finally {
@@ -121,7 +156,8 @@ async function verify(acc) {
       return { ...acc, ...c };
     } catch (e) {
       firstError ??= e;
-      if (!CONNECT_ERRORS.includes(e?.code)) throw new Error(friendly(e)); // sai mật khẩu... -> không thử tiếp
+      // sai mật khẩu / lỗi chứng chỉ -> máy chủ đúng rồi, không thử tiếp
+      if (!CONNECT_ERRORS.includes(e?.code) || isCertError(e)) throw new Error(friendly(e));
     }
   }
   throw new Error(

@@ -226,12 +226,12 @@ ipcMain.handle('mail:send', async (_e, { mails }) => {
   const from = s.activeEmail;
   const account = s.accounts.find((a) => a.email === from);
   if (!account) throw new Error('Chưa có tài khoản gửi — đăng nhập Google hoặc thêm email SMTP.');
+  // SMTP: giữ 1 kết nối cho cả đợt gửi.
+  const smtpTransport = account.type === 'smtp' ? await smtp.transport(account) : null;
   sending = true;
   cancelRequested = false;
   const logo = loadLogo();
   const results = [];
-  // SMTP: giữ 1 kết nối cho cả đợt gửi.
-  const smtpTransport = account.type === 'smtp' ? smtp.transport(account) : null;
 
   const sendOne = async (mail) => {
     if (smtpTransport) {
