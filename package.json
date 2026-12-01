@@ -56,8 +56,8 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "Anh-4",
-      "repo": "Email",
+      "owner": "Mid-4",
+      "repo": "Email-tuyendung",
       "releaseType": "release"
     }
   }

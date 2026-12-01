@@ -23,7 +23,7 @@ npm run release      # phát hành bản mới cho nhân sự (xem bên dưới)
 
 ## Cài cho nhân sự & tự cập nhật
 
-- Gửi nhân sự file **`Email-Tuyen-Dung-By-4-Setup-x.y.z.exe`** (tải ở [Releases](https://github.com/Anh-4/Email/releases/latest)).
+- Gửi nhân sự file **`Email-Tuyen-Dung-By-4-Setup-x.y.z.exe`** (tải ở [Releases](https://github.com/Mid-4/Email-tuyendung/releases/latest)).
   Bấm đúp là cài xong (không cần quyền admin), có shortcut trên Desktop/Start menu.
 - Mỗi lần mở, app kiểm tra bản mới trên GitHub Releases → tải ngầm → hiện thanh tím
   **"Bản mới … đã sẵn sàng"**. Bấm **Khởi động lại & cập nhật**, hoặc cứ tắt app, lần mở sau đã là bản mới.
@@ -33,7 +33,7 @@ npm run release      # phát hành bản mới cho nhân sự (xem bên dưới)
 
 Chuẩn bị 1 lần — tạo GitHub token:
 1. <https://github.com/settings/personal-access-tokens/new> (Fine-grained token).
-2. Expiration: tuỳ chọn (vd 1 năm) · Repository access: **Only select repositories → Anh-4/Email**.
+2. Expiration: tuỳ chọn (vd 1 năm) · Repository access: **Only select repositories → Mid-4/Email-tuyendung**.
 3. Permissions → Repository permissions → **Contents: Read and write** → Generate token.
 4. Tạo file `.gh-token` trong thư mục app, dán token vào (file đã được gitignore, không bị đẩy lên GitHub).
 

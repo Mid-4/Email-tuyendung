@@ -282,7 +282,7 @@ ipcMain.handle('shell:open', (_e, url) => {
   if (/^https:\/\//.test(url)) shell.openExternal(url);
 });
 
-// --- Tự cập nhật từ GitHub Releases (Anh-4/Email) ---
+// --- Tự cập nhật từ GitHub Releases (Mid-4/Email-tuyendung) ---
 // Mở app -> kiểm tra bản mới -> tải ngầm -> báo UI; bấm "Khởi động lại" hoặc tắt app là tự cài bản mới.
 
 let updateReady = null; // version đã tải xong, chờ cài

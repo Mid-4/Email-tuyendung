@@ -6,7 +6,7 @@
 //   npm run release -- major   tăng bản lớn  0.4.0 -> 1.0.0
 //   npm run release -- retry   giữ version, chỉ build + đăng lại (khi lần trước lỗi lúc build/đăng)
 //
-// Cần GitHub token (quyền Contents: Read and write trên repo Anh-4/Email):
+// Cần GitHub token (quyền Contents: Read and write trên repo Mid-4/Email-tuyendung):
 // biến môi trường GH_TOKEN, hoặc dán token vào file .gh-token ở thư mục app (đã gitignore).
 
 const { execSync } = require('node:child_process');
@@ -46,5 +46,5 @@ delete env.ELECTRON_RUN_AS_NODE; // chạy từ terminal VSCode biến này làm
 run('npm run build', env);
 run('npx electron-builder --win nsis --publish always', env);
 
-console.log(`\n✓ Đã phát hành v${version}: https://github.com/Anh-4/Email/releases/tag/v${version}`);
+console.log(`\n✓ Đã phát hành v${version}: https://github.com/Mid-4/Email-tuyendung/releases/tag/v${version}`);
 console.log('  Nhân sự mở app sẽ tự tải bản mới; tắt app hoặc bấm "Khởi động lại & cập nhật" là xong.\n');
